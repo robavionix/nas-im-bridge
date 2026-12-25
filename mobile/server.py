@@ -353,6 +353,17 @@ def qq_profile(display, box):
                            sum(row[column+2:column+6])/4)-row[column] for row in rows)
         if contrast > best:
             split, best = left+column, contrast
+    if split is None:
+        # The conversation scrollbar can occupy the wide left sample while
+        # leaving a narrow gap next to the actual divider.
+        for column in range(5, right-left-5):
+            contrast = min(min(row[column-1], row[column+scale])-row[column] for row in rows)
+            if contrast <= best or not all(220 <= row[column] <= 240 for row in rows):
+                continue
+            divider = display.grab(box['x']+left+column, box['y']+80*scale, 1,
+                                   box['height']-100*scale).convert('L').tobytes()
+            if sum(220 <= value <= 240 for value in divider) >= len(divider)*.95:
+                split, best = left+column, contrast
     result = None
     if split is not None:
         # Group chats keep a member/announcement column beside both the history
@@ -563,15 +574,15 @@ def input_point(current):
     return current.get('inputPoint') or [current['x'] + current['width'] * .65, current['y'] + current['height'] - 165]
 
 
-def set_clipboard(content, kind=None):
+def set_clipboard(content, kind=None, selection="clipboard"):
     # xclip forks to retain clipboard ownership; its output must not be captured.
-    command = ['xclip', '-selection', 'clipboard'] + (['-t', kind] if kind else [])
+    command = ['xclip', '-selection', selection] + (['-t', kind] if kind else [])
     subprocess.run(command, input=content.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=True)
 
 
-def clipboard_text():
+def clipboard_text(selection="clipboard"):
     try:
-        result = subprocess.run(['xclip', '-o', '-selection', 'clipboard'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
+        result = subprocess.run(['xclip', '-o', '-selection', selection], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
     except subprocess.TimeoutExpired:
         return None
     return result.stdout.decode(errors='replace') if result.returncode == 0 else None
@@ -580,11 +591,14 @@ def clipboard_text():
 def input_content(current):
     """Return the text in WeChat's input box, '' when empty, or None when it holds something that is not text."""
     probe = 'NAS_INPUT_CHECK_' + secrets.token_hex(12)
-    set_clipboard(probe)
+    # Keep CLIPBOARD intact while QQ handles an asynchronous paste.
+    selection = "primary" if current.get("client") == "qq" else "clipboard"
+    set_clipboard(probe, selection=selection)
     native_click(current, *input_point(current))
-    run('xdotool', 'key', '--clearmodifiers', 'ctrl+a', 'ctrl+c')
+    keys = ('ctrl+a',) if selection == 'primary' else ('ctrl+a', 'ctrl+c')
+    run('xdotool', 'key', '--clearmodifiers', *keys)
     time.sleep(.12)
-    value = clipboard_text()
+    value = clipboard_text(selection)
     return '' if value == probe else value
 
 
@@ -1310,8 +1324,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(409, error='聊天客户端焦点已变化，请重试')
         set_clipboard(content)
         run('xdotool', 'key', '--clearmodifiers', 'ctrl+a', 'ctrl+v')
-        if input_content(current) != content:
-            return self.reply(409, error='聊天客户端输入未完成，内容已保留，请再点发送')
+        deadline = time.monotonic() + 1.5
+        while True:
+            if input_content(current) == content:
+                break
+            if current.get("client") != "qq" or time.monotonic() >= deadline:
+                return self.reply(409, error='聊天客户端输入未完成，内容已保留，请再点发送')
+            time.sleep(.04)
         if not validated_chat(layout(), payload):
             return self.reply(409, error='聊天对象已变化，未发送，请重新选择会话')
         remember(request_id, 'uncertain', fingerprint)

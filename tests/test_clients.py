@@ -146,6 +146,35 @@ class ClientTests(unittest.TestCase):
                 draw.rectangle((918*scale,1932*scale,995*scale,1964*scale),fill='white')
                 self.assertFalse(scope['qq_profile'](Display(),{'id':'group','x':0,'y':0,'width':1200*scale,'height':1980*scale})['editorReady'])
 
+    def test_qq_desktop_editor_with_scrollbar_next_to_list_divider(self):
+        source = ast.parse(Path('mobile/server.py').read_text(encoding='utf-8'))
+        functions = [node for node in source.body if isinstance(node, ast.FunctionDef)
+                     and node.name in ('qq_profile', 'qq_send_button')]
+        for scale in (1, 2, 3):
+            with self.subTest(scale=scale):
+                width, height, split = (value * scale for value in (1350, 700, 376))
+                image = Image.new('RGB', (width, height), (245, 245, 245))
+                draw = ImageDraw.Draw(image)
+                draw.rectangle((split, 40*scale, split+scale-1, height-4*scale), fill=(235, 235, 235))
+                draw.rectangle((split-8*scale, 450*scale, split-2, 630*scale), fill=(216, 216, 216))
+                draw.rectangle((split+2*scale, height-211*scale, width-4*scale, height-210*scale-1),
+                               fill=(235, 235, 235))
+                draw.rectangle((width-102*scale, height-48*scale, width-26*scale, height-16*scale),
+                               fill=(0, 153, 255))
+
+                class Display:
+                    def grab(self, x, y, w, h):
+                        return image.crop((x, y, x+w, y+h))
+
+                scope = {'time':time, 'qq_geometry_cache':{}, 'QQ_SCALE':scale, 'Image':Image}
+                exec(compile(ast.Module(body=functions, type_ignores=[]), 'server.py', 'exec'), scope)
+                profile = scope['qq_profile'](Display(), {'id':'desktop-group', 'x':0, 'y':0,
+                                                          'width':width, 'height':height})
+                self.assertIsNotNone(profile)
+                self.assertTrue(profile['editorReady'])
+                self.assertEqual(profile['chat']['x'], split+2*scale)
+                self.assertEqual(profile['sendPoint'], [width-64*scale, height-32*scale])
+
     def test_qq_three_times_dpi_measures_native_pixels(self):
         tree=ast.parse(Path('mobile/server.py').read_text(encoding='utf-8'))
         nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('qq_profile','qq_send_button')]

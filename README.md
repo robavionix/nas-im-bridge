@@ -2,7 +2,7 @@
 
 <img src="mobile/web/icon.png" alt="IM Bridge generic phone icon" width="96">
 
-**0.1.10** · [更新记录](CHANGELOG.md) · [Linux / NAS 部署](docs/linux-deployment.md) · [客户端适配](docs/qq-deployment.md)
+**0.1.11** · [更新记录](CHANGELOG.md) · [Linux / NAS 部署](docs/linux-deployment.md) · [客户端适配](docs/qq-deployment.md)
 
 把自己服务器上的桌面聊天客户端，变成适合 iPhone 竖屏使用的触控网页。
 
